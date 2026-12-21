@@ -64,7 +64,7 @@ needs no PHP runtime, so there is no container round-trip.
 | `src/lib.rs` | The entire extension. Pure helpers, then `impl zed::Extension`, then unit tests |
 | `docs/` | Markdown and JSON schema shown in Zed's context-server UI, embedded via `include_str!` |
 | `scripts/contract-check.py` | Verifies assumptions about Open VSX and the server binary |
-| `build-server.sh` | Builds the server from `main`, for fixes that have merged but not shipped. Needs Go and CGO |
+| `build-server.sh` | Builds the server from `main`, for fixes that have merged but not shipped. Needs Rust (rustup) and a C compiler |
 | `install-tasks.sh` | Installs the generator tasks into `~/.config/zed/tasks.json`, pointing at this checkout. `--keymap` merges bindings too |
 | `update-server.sh` | Installs the published server into `~/.local/bin` |
 | `AGENTS.md` | Architecture, constraints, and conventions for contributors and agents |
@@ -108,13 +108,13 @@ missing snippets, missing icons, and outdated Twig blocks all apply correctly,
 because Zed round-trips the diagnostic `data` the server needs and calls
 `codeAction/resolve`.
 
-The server's own 44 `shopware/*` commands run over `workspace/executeCommand`
+The server's own 40 `shopware/*` commands run over `workspace/executeCommand`
 and are reachable from the CLI in the meantime:
 
 ```bash
-shopware-lsp execute                                   # list all 44
-shopware-lsp -root . execute shopware/extension/all
-shopware-lsp -root . codeaction -kind source.organizeImports -exec -d FILE:1:1
+shopware-lsp --root . lsp execute                      # list all 40
+shopware-lsp --root . lsp execute shopware/extension/all
+shopware-lsp --root . lsp codeaction --kind source.organizeImports --exec -d FILE:1:1
 ```
 
 Making those quickfixes work in any generic client needs a server-side change:

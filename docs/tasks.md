@@ -59,17 +59,16 @@ ones.
 |---|---|---|
 | `twig-extends` | Pick a parent template, insert `{% extends %}` | verified |
 | `twig-blocks` | Pick parent blocks, insert overrides | verified |
-| `form-fields` | Pick fields off the data class, rewrite the FormType | verified |
-| `scaffold` | Any of the server's 24 scaffolds | verified, 23 kinds |
+| `scaffold` | Server-provided scaffolds | verified except for the entity-definition workflow |
 | `snippet` | Create a storefront translation in chosen snippet files | verified |
 | `snippet-admin` | Same for Administration snippets | verified |
 | `twig-extend-block` | Override a storefront block in an extension | verified |
 | `admin-twig-override` | Override an admin block, and register it in `main.js` | verified |
+| `admin-api-service` | Generate the typed Administration API service of a PHP controller, or add the actions an existing one lacks | run from a terminal only, not yet from Zed |
 | `twig-block-diff` | Show an override against its upstream block | read-only |
 | `service-definition` | Render a service definition, arguments resolved from the index | verified |
 | `compiler-pass` | Create a compiler pass and register it in the bundle | verified |
 | `translation-extract` | Replace Twig text with a key, add it to every locale file | verified |
-| `twig-form-fields` | Pick a form variable and its fields, insert `form_row` calls | verified |
 | `routes` | Browse every Symfony route and open its controller | verified |
 | `locate-service` | Find where a service id or class is defined | verified |
 | `template-usages` | Find the templates that extend or include this one | verified |
@@ -77,6 +76,7 @@ ones.
 | `config` | Show the effective configuration and where it comes from | verified |
 | `config-open` | Open the project configuration, creating a valid stub | verified |
 | `reindex` | Rebuild the workspace index from scratch | verified |
+| `cache-clear` | Delete the stale index caches of other projects | verified |
 | `uuid` | Insert a 32-character hex UUID at the cursor, as `Uuid::randomHex()` produces | verified |
 
 `config-open` writes a stub containing `version: 1`, because the server
@@ -93,10 +93,7 @@ accepts `path:line:column`. That CLI is only on `PATH` after running
 `cli: install` from Zed's command palette, so the app bundle is checked as
 well; with neither available the location is printed instead of opened.
 
-Two upstream analytics commands are deliberately not wired up, because both
-return nothing for Shopware: `doctrine/entities` is empty, since Shopware uses
-the DAL rather than Doctrine ORM, and `forms/types` is empty for the same
-reason `twig-form-fields` cannot be exercised here.
+Doctrine ORM entity analytics are no longer provided.
 
 `scaffold` covers both families: the `symfony` kinds return a single file, the
 `shopware` kinds a `WorkspaceEdit` that the script applies (including
@@ -106,6 +103,13 @@ handler). Use `--print` to preview.
 `service-definition` prints to the terminal rather than editing, because its
 output belongs in a services config file, not the PHP file it was generated
 from. `--format` takes `yaml`, `xml`, `fluent` or `php-array`.
+
+`admin-api-service` runs on a PHP controller. Without a service it creates
+one; otherwise it adds the actions the existing service does not request
+yet. With the cursor on the line of an action method's name it adds only that
+action, as the VS Code code action there does; `--method` names one
+explicitly, and `--method ''` forces every missing action. Use `--print` to
+preview.
 
 `translation-extract` needs the text, which the example task passes as
 `$ZED_SELECTED_TEXT`; Zed only offers the task when something is selected. It
@@ -123,30 +127,9 @@ Some kinds need an extra option, for example
 comment; on a core template the server replies "No version comment found for
 block", which the script surfaces as-is.
 
-Two deliberate gaps. The `entity-definition` scaffold is a multi-step
+The `entity-definition` scaffold is a multi-step
 bootstrap/preview/apply workflow, so the script points you at the
 `shopware_entity_schema_*` MCP tools instead.
-
-`twig-form-fields` targets **Symfony form rendering**,
-`{{ form_row(form.name) }}`, which Shopware does not use anywhere: no
-`form_row`, `form_widget` or `form_start` appears under `src/`. Administration
-templates such as `sw-bulk-edit-customer.html.twig` are Vue components written
-in Twig syntax, not Symfony forms, so an empty result there is correct.
-
-It is verified against a real Symfony 7 application, and the fixture has to be
-real: with hand-written stubs for `AbstractController` and `FormInterface` the
-server resolves the variable to `FormView` but never links it to a `FormType`,
-and `candidates` comes back empty. Install `symfony/framework-bundle` and
-`symfony/form` for real and it resolves:
-
-```json
-{"forms": [{"variable": "form", "formType": "App\\Form\\ProductType",
-            "fields": ["active", "name", "price", "stock"]}]}
-```
-
-Note that the `twig/templateVariables` analytics command still reports
-`formTypes: None` for that variable; it does not expose the field, and
-`candidates` resolves the link internally. Do not use it to diagnose this.
 
 ---
 

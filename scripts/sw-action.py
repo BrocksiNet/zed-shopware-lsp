@@ -14,13 +14,12 @@ Usage:
     sw-action.py list                          every action with a one-liner
     sw-action.py twig-extends        <file> [row]
     sw-action.py twig-blocks         <file> [row]
-    sw-action.py twig-form-fields    <file> [row]
-    sw-action.py form-fields         <file>
     sw-action.py snippet             <file>        storefront translation
     sw-action.py snippet-admin       <file>        administration translation
     sw-action.py twig-extend-block   <file> [row]
     sw-action.py admin-twig-override <file> [row]
     sw-action.py twig-block-diff     <file> [row]  read-only
+    sw-action.py admin-api-service   <file> [row]  PHP controller
     sw-action.py scaffold            [directory]
 
 `row` is 1-based and defaults to the top of the file; Zed passes $ZED_ROW. It
@@ -63,28 +62,6 @@ SNIPPET_ACTIONS = {
         "pick": lambda data: data.get("blocks") or [],
         "payload": lambda picked, data: {"selectedBlocks": picked},
     },
-    "form-fields": {
-        "label": "Generate form fields from a data class",
-        "candidates": "shopware/symfony/form/fields/candidates",
-        "generate": "shopware/symfony/form/fields/generate",
-        "prompt": "fields",
-        "multi": True,
-        # The server needs the FormType class in this document, and it will
-        # not infer it. Resolved from the document outline.
-        "needs_class": True,
-        # `generate` answers with the whole rewritten FormType, not a snippet.
-        "mode": "replace",
-        # Candidates are objects; show the inferred type next to the name.
-        "pick": lambda data: [
-            "{}  ({})".format(
-                field["name"], field.get("suggestedType") or field.get("phpType", "?")
-            )
-            for field in (data.get("fields") or [])
-        ],
-        "payload": lambda picked, data: {
-            "selectedFields": [line.split("  (")[0] for line in picked],
-        },
-    },
 }
 
 
@@ -95,7 +72,7 @@ def resolve_class(binary, root, path):
     back as kind 3 with classes as kind 5 children.
     """
     result = subprocess.run(
-        [binary, "-root", root, "-json", "symbols", path],
+        [binary, "--root", root, "--json", "lsp", "symbols", path],
         capture_output=True,
         text=True,
     )
@@ -126,12 +103,12 @@ def resolve_class(binary, root, path):
 
 # Actions with a bespoke flow rather than the candidates/generate shape.
 OTHER_ACTIONS = {
-    "twig-form-fields": "Generate Twig form rows",
     "scaffold": "Create any of the server's scaffolds",
     "snippet": "Create a storefront snippet",
     "snippet-admin": "Create an Administration snippet",
     "twig-extend-block": "Override a storefront block in an extension",
     "admin-twig-override": "Override an Administration Twig block",
+    "admin-api-service": "Generate or extend the Administration API service of a controller",
     "twig-block-diff": "Show an override against its upstream block",
     "service-definition": "Render a Symfony service definition for a class",
     "compiler-pass": "Create a compiler pass and register it in a bundle",
@@ -143,6 +120,7 @@ OTHER_ACTIONS = {
     "config": "Show the effective configuration and where it comes from",
     "config-open": "Open the project configuration, creating a valid stub",
     "reindex": "Rebuild the workspace index from scratch",
+    "cache-clear": "Delete the stale index caches of other projects",
     "uuid": "Insert a Shopware-style UUID at the cursor",
 }
 
@@ -208,7 +186,7 @@ def server_binary():
 
 def execute(binary, root, method, payload):
     result = subprocess.run(
-        [binary, "-root", root, "execute", method, json.dumps(payload)],
+        [binary, "--root", root, "lsp", "execute", method, json.dumps(payload)],
         capture_output=True,
         text=True,
     )
@@ -344,16 +322,6 @@ def insert_snippet(path, row, snippet, dry_run, root):
     print(snippet, end="")
 
 
-def replace_file(path, content, dry_run, root):
-    verb = "would rewrite" if dry_run else "rewrote"
-    if not dry_run:
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(content)
-    print(f"{verb} {relative(path, root)} ({len(content)} bytes)")
-    if dry_run:
-        print(content[:400] + ("..." if len(content) > 400 else ""))
-
-
 def run_snippet_action(spec, args, binary):
     path = os.path.abspath(args.target)
     if not os.path.isfile(path):
@@ -362,11 +330,6 @@ def run_snippet_action(spec, args, binary):
         source = handle.read()
 
     request = {"fileUri": path_to_uri(path), "source": source, "version": 1}
-    if spec.get("needs_class"):
-        class_name = args.class_name or resolve_class(binary, args.root, path)
-        if not class_name:
-            sys.exit(f"could not find a class in {relative(path, args.root)}")
-        request["className"] = class_name
 
     data = execute(binary, args.root, spec["candidates"], request)
     picked = choose(spec["pick"](data), spec["prompt"], spec["multi"])
@@ -377,46 +340,7 @@ def run_snippet_action(spec, args, binary):
     if not content:
         sys.exit("the server returned nothing")
 
-    if spec.get("mode") == "replace":
-        replace_file(path, content, args.print_only, args.root)
-    else:
-        insert_snippet(path, args.row, content, args.print_only, args.root)
-
-
-def run_twig_form_fields(args, binary):
-    """Two-level picker: choose a form in the template, then its fields."""
-    path = os.path.abspath(args.target)
-    if not os.path.isfile(path):
-        sys.exit(f"not a file: {path}")
-
-    request = {"fileUri": path_to_uri(path)}
-    data = execute(
-        binary, args.root, "shopware/symfony/twig/form/fields/candidates", request
-    )
-    forms = data.get("forms") or []
-    if not forms:
-        sys.exit("no form variables found in this template")
-
-    labels = [
-        "{}  ({})".format(form["variable"], form.get("formType", "?")) for form in forms
-    ]
-    form = forms[choose_indexes(labels, "form variable")[0]]
-
-    generate = dict(request)
-    generate.update(
-        {
-            "variable": form["variable"],
-            "formType": form.get("formType", ""),
-            "selectedFields": choose(form.get("fields") or [], "fields", True),
-        }
-    )
-    snippet = execute(
-        binary, args.root, "shopware/symfony/twig/form/fields/generate", generate
-    ).get("content", "")
-    if not snippet:
-        sys.exit("the server returned an empty snippet")
-
-    insert_snippet(path, args.row, snippet, args.print_only, args.root)
+    insert_snippet(path, args.row, content, args.print_only, args.root)
 
 
 def utf16_to_index(text, units):
@@ -562,7 +486,7 @@ def run_snippet_create(args, binary, domain):
     value = args.value if args.value is not None else input(f"value for {key}: ")
 
     # `create` writes nothing itself: it answers with a WorkspaceEdit for the
-    # client to apply. LSP.md still documents this as returning null.
+    # client to apply. docs/custom-commands.md still documents this as returning null.
     result = execute(
         binary,
         args.root,
@@ -593,7 +517,7 @@ def run_twig_extend_block(args, binary):
     block = pick_block(args, path)
     extension = pick_extension(args, binary, args.root)
 
-    # Returns {uri, line, edit}. LSP.md documents only {uri, line}, but the
+    # Returns {uri, line, edit}. docs/custom-commands.md documents only {uri, line}, but the
     # edit is the part that actually changes anything, so it must be applied.
     result = execute(
         binary,
@@ -638,6 +562,74 @@ def run_admin_twig_override(args, binary):
     component = result.get("component")
     if component:
         print(f"  component: {component}")
+
+
+def method_at_row(binary, root, path, row):
+    """Name of the method whose name sits on the one-based `row`, if any.
+
+    The VS Code code action on the head of an action method adds that one
+    method; anywhere else in the class it acts on every missing action. The
+    outline's `selectionRange` is the name, so the same rule applies here.
+    """
+    result = subprocess.run(
+        [binary, "--root", root, "--json", "lsp", "symbols", path],
+        capture_output=True,
+        text=True,
+    )
+    try:
+        outline = json.loads(result.stdout or "[]")
+    except ValueError:
+        return None
+
+    def walk(nodes):
+        for node in nodes or []:
+            selection = node.get("selectionRange") or {}
+            line = (selection.get("start") or {}).get("line")
+            if node.get("kind") == 6 and line == row - 1:  # method
+                return node.get("name")
+            found = walk(node.get("children"))
+            if found:
+                return found
+        return None
+
+    return walk(outline if isinstance(outline, list) else [])
+
+
+def run_admin_api_service(args, binary):
+    """Generate the typed Administration API service of a PHP controller.
+
+    One server command covers both cases: it creates the service when the
+    controller has none, and otherwise adds the actions the service does not
+    request yet. `--method`, or a cursor on the head of an action method,
+    narrows that to one action.
+    """
+    path = os.path.abspath(args.target)
+    if not os.path.isfile(path):
+        sys.exit(f"not a file: {path}")
+
+    class_name = args.class_name or resolve_class(binary, args.root, path)
+    if not class_name:
+        sys.exit(f"could not find a class in {relative(path, args.root)}")
+
+    method = args.method
+    if method is None:
+        method = method_at_row(binary, args.root, path, args.row)
+
+    payload = {"uri": path_to_uri(path), "className": class_name}
+    if method:
+        payload["method"] = method
+    result = execute(binary, args.root, "shopware/admin/api-service/generate", payload)
+    edit = (result or {}).get("edit")
+    if not edit:
+        sys.exit(f"the server returned no edit: {json.dumps(result)[:200]}")
+
+    primary = uri_to_path(result.get("primaryFileUri", ""))
+    verb = "new service" if result.get("created") else "added to the service"
+    names = ", ".join(result.get("methods") or [])
+    print(f"{class_name}: {verb}{': ' + names if names else ''}")
+    apply_workspace_edit(edit, args.print_only, args.root)
+    if primary:
+        print(f"  service: {relative(primary, args.root)}")
 
 
 def run_twig_block_diff(args, binary):
@@ -1172,7 +1164,7 @@ def run_template_usages(args, binary):
 
 
 CONFIG_TEMPLATE = """# Shopware LSP project configuration.
-# Schema: https://raw.githubusercontent.com/shopware/shopware-lsp/main/internal/projectconfig/schema.json
+# Schema: https://raw.githubusercontent.com/shopware/shopware-lsp/main/crates/projectconfig/schema.json
 #
 # `version` is mandatory. Without it the server refuses the whole file with
 # "configuration version is required".
@@ -1188,16 +1180,16 @@ version: 1
 def run_config(args, binary):
     """Show the effective configuration and where it comes from."""
     result = subprocess.run(
-        [binary, "-root", args.root, "config"],
+        [binary, "--root", args.root, "--json", "info"],
         capture_output=True,
         text=True,
     )
     if result.returncode != 0:
         sys.exit((result.stderr or result.stdout).strip()[:400])
     try:
-        report = json.loads(result.stdout)
+        report = json.loads(result.stdout).get("configuration") or {}
     except ValueError:
-        sys.exit(f"unexpected config output: {result.stdout[:200]}")
+        sys.exit(f"unexpected info output: {result.stdout[:200]}")
 
     path = report.get("path") or ""
     exists = bool(path) and os.path.isfile(path)
@@ -1212,15 +1204,18 @@ def run_config(args, binary):
 def run_config_open(args, binary):
     """Open the project configuration, creating a valid stub when absent."""
     result = subprocess.run(
-        [binary, "-root", args.root, "config"], capture_output=True, text=True
+        [binary, "--root", args.root, "--json", "info"],
+        capture_output=True,
+        text=True,
     )
     path = ""
     try:
-        path = (json.loads(result.stdout) or {}).get("path") or ""
+        report = (json.loads(result.stdout) or {}).get("configuration") or {}
+        path = report.get("path") or ""
     except ValueError:
         pass
     if not path:
-        path = os.path.join(args.root, ".config", "shopware", "lsp.yaml")
+        path = os.path.join(args.root, ".config", "shopware-lsp.yaml")
 
     if os.path.isfile(path):
         print(f"exists  {relative(path, args.root)}")
@@ -1243,11 +1238,26 @@ def run_reindex(args, binary):
         print("would run: shopware-lsp index -force")
         return
     result = subprocess.run(
-        [binary, "-root", args.root, "index", "-force"],
+        [binary, "--root", args.root, "index", "--force"],
         capture_output=True,
         text=True,
     )
     print((result.stdout or result.stderr).strip()[:400])
+    if result.returncode != 0:
+        sys.exit(result.returncode)
+
+
+def run_cache_clear(args, binary):
+    """Delete the stale index caches of other projects."""
+    if args.print_only:
+        print("would run: shopware-lsp cache clear --stale")
+        return
+    result = subprocess.run(
+        [binary, "cache", "clear", "--stale"],
+        capture_output=True,
+        text=True,
+    )
+    print((result.stdout or result.stderr).strip()[:2000])
     if result.returncode != 0:
         sys.exit(result.returncode)
 
@@ -1340,6 +1350,13 @@ def main():
     )
     parser.add_argument("--extension", help="extension name, skips the picker")
     parser.add_argument(
+        "--method",
+        help=(
+            "PHP action method for admin-api-service, instead of the one under "
+            "the cursor; pass an empty value for every missing action"
+        ),
+    )
+    parser.add_argument(
         "--class",
         dest="class_name",
         help="fully qualified class to act on, instead of resolving it from the file",
@@ -1391,6 +1408,7 @@ def main():
         "config": run_config,
         "config-open": run_config_open,
         "reindex": run_reindex,
+        "cache-clear": run_cache_clear,
     }
     if args.action in standalone:
         standalone[args.action](args, binary)
@@ -1408,9 +1426,9 @@ def main():
         sys.exit(f"{args.action} needs a file")
 
     handlers = {
-        "twig-form-fields": run_twig_form_fields,
         "twig-extend-block": run_twig_extend_block,
         "admin-twig-override": run_admin_twig_override,
+        "admin-api-service": run_admin_api_service,
         "twig-block-diff": run_twig_block_diff,
         "template-usages": run_template_usages,
         "uuid": run_uuid,
