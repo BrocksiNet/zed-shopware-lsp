@@ -31,7 +31,7 @@ Then point Zed at it, in `settings.json`:
     "shopware-lsp": {
       "command": {
         "path": "/Users/you/.local/bin/shopware-lsp",
-        "args": ["-root", "/path/to/shopware", "mcp"]
+        "args": ["--root", "/path/to/shopware", "mcp"]
       }
     }
   }
@@ -42,7 +42,7 @@ Replace both paths and set both entries. With only the first, opening the Agent
 Panel before the language server starts can leave it on a different build.
 Always include `args`: a custom `command` bypasses the extension, and a bare
 binary starts LSP instead of MCP. It then times out during the MCP handshake.
-`settings.root` is ignored with a custom command; pass `-root` before `mcp`.
+`settings.root` is ignored with a custom command; pass `--root` in `args`.
 
 Releases land every few days, so treat this as temporary. Remove both overrides
 afterwards and move the local binary off `PATH` if you want managed updates:
@@ -171,7 +171,7 @@ Confirm which server produced a diagnostic by asking this one directly. It
 takes the editor out of the loop:
 
 ```bash
-shopware-lsp -root . check -severity hint path/to/template.html.twig
+shopware-lsp --root . check --severity hint path/to/template.html.twig
 ```
 
 Anything the CLI does not report came from the other server.
@@ -216,7 +216,7 @@ The version comes from `composer.json`: `config.platform.php` wins, then the
 floor of the `require.php` constraint, then 8.2. shopware/shopware declares
 `~8.2.0 || ~8.3.0 || ~8.4.0 || ~8.5.0`, so the floor is 8.2 regardless of the
 PHP your container runs. That is correct for core, which must support 8.2.
-Silence it per project in `.config/shopware/lsp.yaml`:
+Silence it per project in `.config/shopware-lsp.yaml`:
 
 ```yaml
 version: 1
@@ -230,7 +230,7 @@ diagnostics:
 `check` takes a directory, which is a quick way to find systematic problems:
 
 ```bash
-shopware-lsp -root . -json check src/ > /tmp/check.json
+shopware-lsp --root . --json check src/ > /tmp/check.json
 ```
 
 Aggregate by the `code` field rather than reading it. A rule firing in the

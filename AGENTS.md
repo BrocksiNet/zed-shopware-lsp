@@ -2,7 +2,7 @@
 
 A Zed extension that runs [shopware-lsp](https://github.com/shopware/shopware-lsp)
 as a language server and as an MCP context server. It contains no language
-intelligence of its own: everything is delegated to a prebuilt Go binary. The
+intelligence of its own: everything is delegated to a prebuilt Rust binary. The
 job of this repo is discovery, wiring, and configuration plumbing.
 
 ## Hard constraints
@@ -49,8 +49,8 @@ impossible here.
   both, and Zed showed every diagnostic twice
   (shopware/shopware-lsp#117). Anything that takes a capability inventory
   has to declare pull, or `diagnosticProvider` drops out of the surface;
-  `inventory.py` does. The contract check asserts the negotiation, with an
-  `--expect-fail` in both workflows until a release carries the fix.
+  `inventory.py` does. The contract check asserts the negotiation; 0.3.62 is
+  the first release that passes it.
 - **The ~20 generator actions cannot be code actions in Zed**, and the server
   is told so. They carry a `command` naming a client-side `shopware.*` command
   which only the VS Code extension implements, because the flow is
@@ -103,7 +103,7 @@ impossible here.
 | `inventory/parity.json` | A decision for every upstream palette and client command: the action covering it, or why none does. Drives the counts in `docs/vscode-parity.md`. |
 | `examples/` | `tasks.json`, `keymap.json`, `settings.json` to copy into a project. |
 | `snippets/` | Ported from upstream `vscode-extension/snippets` (MIT). Zed matches by lowercase language name, so `config-xml.json` is `xml.json` here. VS Code syntax carries over unchanged, including `${1\|a,b\|}` choice placeholders. |
-| `build-server.sh` | Builds `main` from a local `shopware-lsp` checkout into `~/.local/bin`, for fixes that merged but have not shipped. Builds from a throwaway worktree at the fetched commit, never the working tree. Needs Go and CGO. |
+| `build-server.sh` | Builds `main` from a local `shopware-lsp` checkout into `~/.local/bin`, for fixes that merged but have not shipped. Builds from a throwaway worktree at the fetched commit, never the working tree. Needs a Rust toolchain. |
 | `install-tasks.sh` | Generates `~/.config/zed/tasks.json` from `examples/tasks.json`, rewriting the script path to this checkout so a `git pull` updates every project. Merges rather than clobbers: entries labelled `Shopware: ...` are managed, anything else in the file is kept. Verified against Zed 1.18, which reads user-level tasks from the config directory. |
 | `update-server.sh` | Installs the published server into `~/.local/bin`. |
 | `TESTING.md` | The four-layer test plan and the manual Zed checklist. |
@@ -162,11 +162,11 @@ registry.
 
 - **Editor configuration has three destinations and one shape.** `initialize`,
   `didChangeConfiguration` and the MCP process (`SHOPWARE_LSP_EDITOR_CONFIGURATION`)
-  all take the `.config/shopware/lsp.yaml` `Partial`. The server *replaces* the
+  all take the `.config/shopware-lsp.yaml` `Partial`. The server *replaces* the
   overlay on update, so all three must send the object `normalized_configuration`
   builds; sending a subset from one of them silently unsets the rest. The MCP
-  decoder uses `DisallowUnknownFields`, so a stray editor-only key fails the
-  whole payload rather than being ignored.
+  decoder rejects unknown fields, so a stray editor-only key fails the whole
+  payload rather than being ignored.
 
 ## Upstream facts that are easy to get wrong
 
@@ -193,12 +193,18 @@ registry.
 - **Binaries come from Open VSX, not GitHub releases.** GitHub releases stopped
   at 0.1.2 while Open VSX ships 0.3.x. Cursor's own registry is also stale at
   0.1.2, so installing by extension ID there downgrades.
-- **`shopware-lsp version` always reports `0.0.0-SNAPSHOT-<sha>`.** Trust the
-  vsix version, not the binary's string.
-- **Global flags precede the subcommand**: `shopware-lsp -root PATH mcp`. The
-  reverse is rejected.
-- **`.config/shopware/lsp.yaml` requires `version: 1`.** Without it the server
-  refuses the file with "configuration version is required".
+- **0.3.62 replaced the Go server with a Rust rewrite, and broke the CLI.**
+  Flags are GNU-style (`--root`, `--json`); the Go-style `-root` is rejected
+  with exit code 2, which is what stopped the MCP server starting. Editor
+  requests moved under `lsp` (`lsp execute`, `lsp symbols`, `lsp api-json`),
+  and `config`/`project-info` became `info`. Global flags are now accepted on
+  either side of the subcommand. `shopware-lsp version` reports the real
+  release version; only `build-server.sh` builds say `0.0.0-nextgen.*`.
+- **The project configuration is `.config/shopware-lsp.yaml`, and needs
+  `version: 1`.** Since 0.3.62 the old `.config/shopware/lsp.yaml` is ignored
+  without a warning: the project silently reports `Supported: no`. Without
+  `version` the server refuses the file with "configuration version is
+  required".
 - **Servers before 0.3.53 cannot initialize in Zed.** They sent
   `legend.tokenModifiers: null` where LSP requires `string[]`, and Zed's client
   rejected the entire response. Fixed by
@@ -206,12 +212,12 @@ registry.
   and released in **0.3.53**; the contract check asserts it and now passes
   against published builds. If it ever fails again, that is a regression, not
   an expected state.
-- **`LSP.md` upstream is stale about return values.** It documents
+- **Upstream's command docs have been stale about return values.** It documents
   `shopware/snippet/*/create` as returning `null` and
   `shopware/twig/extendBlock` as returning `{uri, line}`. Both actually return
   a `WorkspaceEdit` the client must apply, and nothing is written server-side.
   Trusting the doc produces a command that reports success and changes no
-  files. Read the handler in `internal/lsp/commands/` before wiring a new one.
+  files. Read the handler in `crates/ide-*/src/commands/` before wiring a new one.
 - **Resolve a pick with `choose_indexes`, never `options.index(chosen)`.**
   Labels come from server data and repeat: two service definitions can share
   one, and a template can appear twice in its own usages. `index` returns the

@@ -1,6 +1,6 @@
 # Shopware MCP tools
 
-Exposes the Shopware Language Server's 16 MCP tools to the Agent Panel:
+Exposes the Shopware Language Server's 18 MCP tools to the Agent Panel:
 diagnostics, hover, definitions, references, workspace symbols, code actions,
 scaffolding, and the DAL entity-schema workflow.
 
@@ -32,7 +32,7 @@ To pin a custom binary, replace the `settings` entry with this complete
     "shopware-lsp": {
       "command": {
         "path": "/Users/you/.local/bin/shopware-lsp",
-        "args": ["-root", "/path/to/shopware", "mcp"]
+        "args": ["--root", "/path/to/shopware", "mcp"]
       }
     }
   }
@@ -41,9 +41,9 @@ To pin a custom binary, replace the `settings` entry with this complete
 
 Always include `args`. Zed executes a custom command directly and bypasses this
 extension. Without `mcp`, the binary starts a language server and the MCP
-handshake times out. Put global flags such as `-root` before `mcp`.
+handshake times out. Pass the root as `--root`; the Go-style `-root` is rejected.
 
 With a custom command, `settings.root` and the extension's editor-configuration
-carry-over do not apply. Use the project's `.config/shopware/lsp.yaml` for shared
+carry-over do not apply. Use the project's `.config/shopware-lsp.yaml` for shared
 server configuration. The schema in this UI covers only `settings`, so it cannot
 validate a sibling `command` block.

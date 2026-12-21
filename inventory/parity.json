@@ -19,12 +19,6 @@
     "shopware.symfony.analyzeTwigTemplateVariables": {
       "gap": "analytics browser, no equivalent yet"
     },
-    "shopware.symfony.browseDoctrineEntities": {
-      "gap": "no browser yet; useful for Symfony projects using Doctrine"
-    },
-    "shopware.symfony.browseFormTypes": {
-      "gap": "analytics browser, no equivalent yet"
-    },
     "shopware.symfony.browseProfilerRequests": {
       "gap": "no profiler browser yet"
     },
@@ -58,6 +52,10 @@
     "shopwareLSP.configure": {
       "action": "config",
       "partial": "configure is an interactive editor that writes feature toggles and picks a scope; config only prints the effective configuration"
+    },
+    "shopwareLSP.clearCache": {
+      "action": "cache-clear",
+      "partial": "clearCache offers this workspace, stale caches or all caches; cache-clear deletes the stale caches of other projects, reindex rebuilds this workspace, and `shopware-lsp cache clear --all` deletes all of them"
     },
     "shopwareLSP.forceReindex": {
       "action": "reindex"
@@ -97,6 +95,12 @@
     "shopware.createSnippetFromSelection": {
       "gap": "worth adding; needs the selection plus a snippet-file picker"
     },
+    "shopware.addAdminModule": {
+      "gap": "worth adding; the server command exists"
+    },
+    "shopware.generateAdminApiService": {
+      "action": "admin-api-service"
+    },
     "shopware.editor.insertSnippetAtPosition": {
       "gap": "worth adding; needs a picker over existing snippets"
     },
@@ -112,9 +116,6 @@
     "shopware.symfony.extractTwigTranslation": {
       "action": "translation-extract"
     },
-    "shopware.symfony.generateFormFields": {
-      "action": "form-fields"
-    },
     "shopware.symfony.generateService": {
       "action": "service-definition"
     },
@@ -123,9 +124,6 @@
     },
     "shopware.symfony.generateTwigExtends": {
       "action": "twig-extends"
-    },
-    "shopware.symfony.generateTwigFormFields": {
-      "action": "twig-form-fields"
     },
     "shopware.symfony.runConsoleCommand": {
       "gap": "a task runs bin/console directly; only the picker is missing"

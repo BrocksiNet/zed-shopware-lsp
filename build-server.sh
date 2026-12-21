@@ -32,7 +32,7 @@ DEST="${DEST:-$HOME/.local/bin}"
   echo "  git clone https://github.com/shopware/shopware-lsp.git $SRC" >&2
   exit 1
 }
-command -v go >/dev/null || { echo "go not found (brew install go)" >&2; exit 1; }
+command -v cargo >/dev/null || { echo "cargo not found (install Rust with rustup)" >&2; exit 1; }
 
 git -C "$SRC" fetch --quiet origin "$BRANCH"
 REV="$(git -C "$SRC" rev-parse --short FETCH_HEAD)"
@@ -42,14 +42,17 @@ WORKTREE="$(mktemp -d)"
 trap 'git -C "$SRC" worktree remove --force "$WORKTREE" >/dev/null 2>&1 || true' EXIT
 git -C "$SRC" worktree add --detach --quiet "$WORKTREE" FETCH_HEAD
 
-# Upstream binaries report 0.0.0-SNAPSHOT-<sha>, so match that shape and stay
-# distinguishable. Deriving it from the commit means it cannot go stale, which
+# Released binaries report their real version, so a 0.0.0 prefix keeps a local
+# build distinguishable. Deriving it from the commit means it cannot go stale, which
 # a hardcoded "0.3.52+zedfix" here did.
 VERSION="0.0.0-nextgen.$WHEN.$REV"
 
 mkdir -p "$DEST"
-# CGO is required; the release pipeline sets it too.
-(cd "$WORKTREE" && CGO_ENABLED=1 go build -ldflags "-s -w -X main.version=$VERSION" -o "$DEST/shopware-lsp" .)
+# The shipped server is the Rust crate swlsp-cli; SQLite is bundled, so no
+# system libraries are needed. The version is embedded at compile time.
+(cd "$WORKTREE" && SHOPWARE_LSP_VERSION="$VERSION" CARGO_TARGET_DIR="$WORKTREE/target" \
+  cargo build --locked --release -p swlsp-cli --bin shopware-lsp)
+install -m 755 "$WORKTREE/target/release/shopware-lsp" "$DEST/shopware-lsp"
 
 echo "built $BRANCH at $REV -> $DEST/shopware-lsp"
 "$DEST/shopware-lsp" version
@@ -67,7 +70,7 @@ echo "it started first. To pin it, set the command WITH arguments:"
 echo
 echo "  context_servers.shopware-lsp.command = {"
 echo "    \"path\": \"$DEST/shopware-lsp\","
-echo "    \"args\": [\"-root\", \"/path/to/shopware\", \"mcp\"]"
+echo "    \"args\": [\"--root\", \"/path/to/shopware\", \"mcp\"]"
 echo "  }"
 echo
 echo "Omitting args spawns the binary bare, which is a language server being"
